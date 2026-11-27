@@ -3101,6 +3101,23 @@ impl PaneRuntime {
                                         agent_startup_grace_until = None;
                                     }
                                 }
+                                // AgentNav: un agente matado no apaga mouse/foco/teclado y el shell
+                                // que recupera el panel tampoco: sin esto cada movimiento del mouse
+                                // se escribe en el prompt.
+                                if previous_agent.is_some()
+                                    && agent.is_none()
+                                    && foreground_is_pane_shell
+                                {
+                                    let (mouse, focus) = terminal.reset_abandoned_input_modes();
+                                    if mouse || focus {
+                                        info!(
+                                            pane = pane_id.raw(),
+                                            mouse,
+                                            focus,
+                                            "reset input modes abandoned by agent"
+                                        );
+                                    }
+                                }
                                 if let Some(process_name) = process_name {
                                     info!(
                                         pane = pane_id.raw(),

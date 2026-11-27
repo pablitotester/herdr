@@ -148,8 +148,8 @@ jobs:
       - name: Build
         run: cargo build --release --locked --target x86_64-pc-windows-msvc
 
-      - name: Tests de temas (resolución, contraste, sidebar)
-        run: cargo test --release --locked --target x86_64-pc-windows-msvc --bin herdr -- built_in_theme built_in_active built_in_selection built_in_themes
+      - name: Tests de temas (resolución, contraste, sidebar) y del parche (agentnav_*)
+        run: cargo test --release --locked --target x86_64-pc-windows-msvc --bin herdr -- built_in_theme built_in_active built_in_selection built_in_themes agentnav_
 
       - name: Empaquetar zip con conpty (mismo script que el release oficial)
         shell: pwsh
