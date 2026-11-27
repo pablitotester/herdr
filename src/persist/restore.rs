@@ -826,7 +826,21 @@ fn pane_restore_startup<'a>(
     } else if let Some(resume) = reported_resume {
         Some(reported_resume_from_snapshot(resume).plan(cwd))
     } else {
-        session.and_then(|session| restore_plan_for_snapshot(session, true))
+        // AgentNav: a Claude that never got a prompt has a session id but no transcript;
+        // `claude --resume <id>` on it only prints "No conversation found".
+        session
+            .filter(|session| {
+                let never_saved =
+                    claude_session_never_saved(session, claude_projects_dir().as_deref());
+                if never_saved {
+                    warn!(
+                        session = %session.value,
+                        "claude session has no saved conversation, not resuming it"
+                    );
+                }
+                !never_saved
+            })
+            .and_then(|session| restore_plan_for_snapshot(session, true))
     };
     let has_native_agent_restore = restore_plan.is_some();
     // Reserve before spawning so later panes in the same restore pass cannot
@@ -876,6 +890,42 @@ fn reported_resume_from_snapshot(
         agent: resume.agent.clone(),
         argv: resume.argv.clone(),
     }
+}
+
+/// AgentNav: where Claude Code keeps its transcripts (`<config>/projects/<folder>/<id>.jsonl`).
+/// Unit tests never look at the real home directory.
+fn claude_projects_dir() -> Option<PathBuf> {
+    if cfg!(test) {
+        return None;
+    }
+    crate::integration::claude_dir()
+        .ok()
+        .map(|dir| dir.join("projects"))
+}
+
+/// AgentNav: true only when the transcripts directory is readable and no project folder holds
+/// this session. Anything unknown (another agent, unreadable directory) keeps the normal resume.
+fn claude_session_never_saved(
+    session: &PaneAgentSessionSnapshot,
+    projects_dir: Option<&std::path::Path>,
+) -> bool {
+    if session.source != "herdr:claude"
+        || session.agent != "claude"
+        || !matches!(session.kind, crate::agent_resume::AgentSessionRefKind::Id)
+        || session.value.contains(['/', '\\'])
+    {
+        return false;
+    }
+    let Some(projects_dir) = projects_dir else {
+        return false;
+    };
+    let Ok(entries) = std::fs::read_dir(projects_dir) else {
+        return false;
+    };
+    let file = format!("{}.jsonl", session.value);
+    !entries
+        .flatten()
+        .any(|entry| entry.path().join(&file).is_file())
 }
 
 fn restore_plan_for_snapshot(
@@ -1089,6 +1139,46 @@ mod tests {
             resolve_restored_pane(Some(1), &id_map, &surviving, &pane_ids),
             Some(first)
         );
+    }
+
+    // AgentNav
+    #[test]
+    fn agentnav_claude_session_without_transcript_is_not_resumed() {
+        let root = std::env::temp_dir().join(format!(
+            "herdr-agentnav-claude-projects-{}-{}",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap()
+                .as_nanos()
+        ));
+        let project = root.join("C--AgentNav");
+        std::fs::create_dir_all(&project).unwrap();
+        std::fs::write(project.join("saved-session.jsonl"), b"{}").unwrap();
+        let claude = |value: &str| PaneAgentSessionSnapshot {
+            source: "herdr:claude".into(),
+            agent: "claude".into(),
+            kind: crate::agent_resume::AgentSessionRefKind::Id,
+            value: value.into(),
+        };
+
+        assert!(claude_session_never_saved(&claude("empty-session"), Some(root.as_path())));
+        assert!(!claude_session_never_saved(&claude("saved-session"), Some(root.as_path())));
+        // Unknown is not "never saved": no directory, unreadable directory, another agent.
+        assert!(!claude_session_never_saved(&claude("empty-session"), None));
+        assert!(!claude_session_never_saved(
+            &claude("empty-session"),
+            Some(root.join("missing").as_path())
+        ));
+        let codex = PaneAgentSessionSnapshot {
+            source: "herdr:codex".into(),
+            agent: "codex".into(),
+            kind: crate::agent_resume::AgentSessionRefKind::Id,
+            value: "empty-session".into(),
+        };
+        assert!(!claude_session_never_saved(&codex, Some(root.as_path())));
+
+        let _ = std::fs::remove_dir_all(&root);
     }
 
     #[test]

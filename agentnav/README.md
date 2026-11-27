@@ -37,6 +37,11 @@ una función en `src/app/state.rs`. Por eso el único camino es compilar.
   `new_from_handoff`). Ver «Cursor que va atrás de las teclas».
 - Modos de entrada abandonados, marcado con `// AgentNav`: `src/pane/terminal.rs` (`reset_abandoned_input_modes` y su test)
   y `src/pane.rs` (la llamada donde el panel pasa de agente a shell). Ver «Números al pasar el mouse».
+- Sesiones de Claude sin conversación, marcado con `// AgentNav`: `src/persist/restore.rs` (`claude_session_never_saved`
+  y su test) y `src/integration/mod.rs` (re-export de `claude_dir`). Al restaurar, Herdr no lanza `claude --resume <id>`
+  si ningún `projects/*/<id>.jsonl` de la carpeta de Claude tiene esa sesión (un Claude que nunca recibió un mensaje
+  no guarda nada y `--resume` sólo imprime «No conversation found»): el panel queda en el shell y `agentnav up` le
+  repone el agente. Si la carpeta de Claude no se puede leer, se intenta el `--resume` como siempre.
 - `.github/workflows/agentnav-build.yml` y esta carpeta.
 
 Reglas de los tests de upstream que las paletas cumplen: `sidebar_bg = Color::Reset`, contraste fondo/fila activa ≥ 1.05,
